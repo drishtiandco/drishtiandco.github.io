@@ -389,7 +389,8 @@ input:user-invalid{border-color:var(--pink)}
     <div class="pay"><span class="dot"></span><div><b>Pay on delivery</b><span>Cash or UPI when your order arrives. No advance payment.</span></div></div>
     <div class="total"><span>Total</span><b id="fTotal"></b></div>
     <div class="err" id="err" role="alert"></div>
-    <button class="btn btn-primary" style="justify-content:center" type="submit">Place order: pay on delivery</button>
+    <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+    <button class="btn btn-primary" style="justify-content:center" type="submit" id="submitBtn">Place order: pay on delivery</button>
   </form>
   <div class="done" id="done" hidden></div>
 </dialog>
@@ -399,6 +400,7 @@ input:user-invalid{border-color:var(--pink)}
 const CONFIG = {
   whatsapp: "",            // business WhatsApp with country code, e.g. "919876543210". Leave "" until you have it.
   instagram: "@drishtiandco",
+  sheetUrl: "",            // Google Apps Script web-app URL (ends in /exec). Orders are saved to the Google Sheet.
 };
 const SETS = [
   { id:"home", name:"The Home Set", tag:"For the doorway that welcomes everyone", price:1499, mrp:null, img:"img/set_home.png",
@@ -477,8 +479,10 @@ document.addEventListener("click", e => {
 $("#fSet").addEventListener("change", refresh);
 $("#fQty").addEventListener("input", refresh);
 
-form.addEventListener("submit", e => {
+form.addEventListener("submit", async e => {
   e.preventDefault();
+  const btn = $("#submitBtn");
+  if (btn.disabled) return;
   const f = Object.fromEntries(new FormData(form)); f.phone = f.phone.replace(/\D/g, "");
   const bad = [];
   if (!f.name.trim()) bad.push("name");
@@ -490,7 +494,20 @@ form.addEventListener("submit", e => {
   if (bad.length) { $("#err").textContent = "Please add " + bad.join(", ") + "."; return; }
   const s = cur(), q = parseInt(f.qty) || 1, total = s.price * q;
   const id = "DC" + Date.now().toString(36).toUpperCase().slice(-6);
-  const order = { id, set: s.name, qty: q, total, ...f, payment: "Pay on delivery", at: new Date().toISOString() };
+  const order = { id, set: s.name, qty: q, total, ...f, payment: "Pay on delivery", at: new Date().toISOString(), page: location.href };
+  if (f.website) return; // honeypot: bots fill hidden field
+  delete order.website;
+  if (CONFIG.sheetUrl) {
+    btn.disabled = true; const label = btn.textContent; btn.textContent = "Placing your order…"; $("#err").textContent = "";
+    try {
+      await fetch(CONFIG.sheetUrl, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(order) });
+    } catch (_) {
+      btn.disabled = false; btn.textContent = label;
+      $("#err").textContent = "Couldn't place the order. Please check your internet and try again.";
+      return;
+    }
+    btn.disabled = false; btn.textContent = label;
+  }
   try { const all = JSON.parse(localStorage.getItem("dc_orders") || "[]"); all.push(order); localStorage.setItem("dc_orders", JSON.stringify(all)); } catch (_) {}
   const msg = `🧿 New order ${id}\n${s.name} × ${q} = ${inr(total)}\nPayment: Pay on delivery\n\n${f.name}\n${f.phone}\n${f.line1}, ${f.line2}\n${f.city}, ${f.state} - ${f.pin}${f.note ? "\nNote: " + f.note : ""}`;
   const esc = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
